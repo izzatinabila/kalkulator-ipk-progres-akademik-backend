@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import bodyParser from "body-parser";
 import dotenv from "dotenv";
+import { Pool } from "pg";
 
 dotenv.config();
 
@@ -10,11 +11,15 @@ const PORT = process.env.PORT || 5000;
 
 // Middleware
 app.use(cors());
-app.use(bodyParser.json()); // Untuk membaca JSON dari body
+app.use(bodyParser.json());
 
-// Simulasi database sementara (array)
-let grades: { id: number; nim: string; nama: string; nilai: number }[] = [];
-let nextId = 1;
+// =======================
+// Koneksi ke Supabase
+// =======================
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false },
+});
 
 // =======================
 // Route Tes
@@ -26,64 +31,88 @@ app.get("/", (req, res) => {
 // =======================
 // Route GET semua grades
 // =======================
-app.get("/api/grades", (req, res) => {
-  res.json(grades);
+app.get("/api/grades", async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT * FROM public.grades ORDER BY id"
+    );
+    res.json(rows);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // =======================
 // Route POST tambah grade
 // =======================
-app.post("/api/grades", (req, res) => {
+app.post("/api/grades", async (req, res) => {
   const { nim, nama, nilai } = req.body;
   if (!nim || !nama || nilai === undefined) {
     return res.status(400).json({ message: "Semua field harus diisi" });
   }
 
-  const newGrade = { id: nextId++, nim, nama, nilai };
-  grades.push(newGrade);
-  res.status(201).json({
-    message: "Data berhasil ditambahkan",
-    data: newGrade,
-  });
+  try {
+    const { rows } = await pool.query(
+      "INSERT INTO public.grades (nim, nama, nilai) VALUES ($1, $2, $3) RETURNING *",
+      [nim, nama, nilai]
+    );
+    res
+      .status(201)
+      .json({ message: "Data berhasil ditambahkan", data: rows[0] });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // =======================
 // Route PUT update grade
 // =======================
-app.put("/api/grades/:id", (req, res) => {
+app.put("/api/grades/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const { nim, nama, nilai } = req.body;
 
-  const grade = grades.find((g) => g.id === id);
-  if (!grade) {
-    return res.status(404).json({ message: "Data tidak ditemukan" });
+  try {
+    const result = await pool.query(
+      "UPDATE public.grades SET nim = COALESCE($1, nim), nama = COALESCE($2, nama), nilai = COALESCE($3, nilai) WHERE id = $4 RETURNING *",
+      [nim, nama, nilai, id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: "Data tidak ditemukan" });
+    }
+
+    res.json({
+      message: `Data ID ${id} berhasil diupdate`,
+      data: result.rows[0],
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
-
-  grade.nim = nim || grade.nim;
-  grade.nama = nama || grade.nama;
-  grade.nilai = nilai !== undefined ? nilai : grade.nilai;
-
-  res.json({
-    message: `Data ID ${id} berhasil diupdate`,
-    data: grade,
-  });
 });
 
 // =======================
 // Route DELETE grade
 // =======================
-app.delete("/api/grades/:id", (req, res) => {
+app.delete("/api/grades/:id", async (req, res) => {
   const id = parseInt(req.params.id);
-  const index = grades.findIndex((g) => g.id === id);
-  if (index === -1) {
-    return res.status(404).json({ message: "Data tidak ditemukan" });
-  }
 
-  const deleted = grades.splice(index, 1);
-  res.json({
-    message: `Data ID ${id} berhasil dihapus`,
-    data: deleted[0],
-  });
+  try {
+    const result = await pool.query(
+      "DELETE FROM public.grades WHERE id = $1 RETURNING *",
+      [id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: "Data tidak ditemukan" });
+    }
+
+    res.json({
+      message: `Data ID ${id} berhasil dihapus`,
+      data: result.rows[0],
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // =======================
