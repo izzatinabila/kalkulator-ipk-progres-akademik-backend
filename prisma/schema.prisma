@@ -1,0 +1,75 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  student
+  admin
+}
+
+model User {
+  id                      String     @id @default(cuid())
+  name                    String
+  nim                     String     @unique
+  email                   String     @unique
+  password                String
+  major                   String
+  classYear               String
+  role                    Role       @default(student)
+  advisorName             String?
+  advisorNip              String?
+  transcriptPlaceAndDate  String?
+  lastAdminEdit           DateTime?
+
+  semesters               Semester[]
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+}
+
+model Semester {
+  id        String   @id @default(cuid())
+  name      String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  courses   Course[]
+}
+
+model Course {
+  id          String   @id @default(cuid())
+  name        String
+  credits     Int
+  score       Float?
+  semester    Semester @relation(fields: [semesterId], references: [id], onDelete: Cascade)
+  semesterId  String
+}
+
+// Untuk pengaturan aplikasi
+model AppSettings {
+  id          String @id @default("singleton") // Hanya akan ada satu baris
+  targetSks   Int
+  gradeScale  Json   // Format: { minScore: number; details: { letter: string; point: number; color: string } }[]
+}
+
+// Untuk logging
+model LoginEvent {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  timestamp DateTime @default(now())
+}
+
+model RegistrationEvent {
+  id        String   @id @default(cuid())
+  name      String
+  nim       String
+  email     String
+  timestamp DateTime @default(now())
+}
